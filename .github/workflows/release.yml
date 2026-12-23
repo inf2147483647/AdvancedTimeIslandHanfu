@@ -32,6 +32,28 @@ jobs:
           unzip -l "$ZIP"
           echo "zip_path=$ZIP" >> "$GITHUB_ENV"
 
+      - name: Generate checksum manifest
+        env:
+          LANG: C.UTF-8
+          LC_ALL: C.UTF-8
+        run: |
+          set -euo pipefail
+          # 清单格式（插件 HanfuMarkdownUpdater 按该格式解析）：
+          #   zip=<zip 的 SHA-256>
+          #   file=<文件 SHA-256> <相对路径>
+          MANIFEST="$RUNNER_TEMP/AdvancedTimeIslandHanfu.sha256"
+          {
+            printf 'zip=%s\n' "$(sha256sum "$zip_path" | awk '{print $1}')"
+            find . -type f -not -path '*/.*' -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
+              rel="${f#./}"
+              hash=$(sha256sum -- "$f" | awk '{print $1}')
+              printf 'file=%s %s\n' "$hash" "$rel"
+            done
+          } > "$MANIFEST"
+          echo "manifest_path=$MANIFEST" >> "$GITHUB_ENV"
+          echo "Generated checksum manifest:"
+          head -n 5 "$MANIFEST"
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -47,7 +69,7 @@ jobs:
             if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
               continue
             fi
-            if gh release create "$TAG" "$zip_path" --title "$TAG" --notes "$BODY" --target "$GITHUB_SHA"; then
+            if gh release create "$TAG" "$zip_path" "$manifest_path" --title "$TAG" --notes "$BODY" --target "$GITHUB_SHA"; then
               echo "Published release $TAG"
               exit 0
             fi
